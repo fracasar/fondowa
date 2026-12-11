@@ -1,10 +1,4 @@
-#import <UIKit/UIKit.h>
-#import <Foundation/Foundation.h>
-#import <objc/runtime.h>
-#import <PhotosUI/PhotosUI.h>
-#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-static NSString *kKeyOpacidadFondo = @"FondoWA_opacidadFondo";
 static NSString *kKeyOverlay = @"FondoWA_overlay";
 static NSString *kKeyCellAlpha = @"FondoWA_cellAlpha";
 static NSString *kKeyBlur = @"FondoWA_blur";
@@ -492,5 +486,4 @@ static void init() {
     orig_viewDidAppear = (void *)method_getImplementation(m);
     method_setImplementation(m, (IMP)new_viewDidAppear);
     [[UITableViewCell appearance] setBackgroundColor:[UIColor clearColor]];
-    [[UITableViewCell appearance] setBackgroundView:nil];
-}
+    [[UITableViewCell appearance] setBackgroundView:
