@@ -1,4 +1,10 @@
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#import <PhotosUI/PhotosUI.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+static NSString *kKeyOpacidadFondo = @"FondoWA_opacidadFondo";
 static NSString *kKeyOverlay = @"FondoWA_overlay";
 static NSString *kKeyCellAlpha = @"FondoWA_cellAlpha";
 static NSString *kKeyBlur = @"FondoWA_blur";
@@ -243,6 +249,13 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
 - (void)limpiarNegroEnVista:(UIView *)view {
     if (!view) return;
     if ([view isKindOfClass:[UITabBar class]]) return;
+    NSString *clsName = NSStringFromClass([view class]);
+    BOOL esHosting = [clsName containsString:@"Hosting"] || [clsName containsString:@"Empty"] || [clsName containsString:@"Placeholder"] || [clsName containsString:@"Background"];
+    if (esHosting) {
+        view.backgroundColor = [UIColor clearColor];
+        for (UIView *sub in [view.subviews copy]) [self limpiarNegroEnVista:sub];
+        return;
+    }
     if ([view isKindOfClass:[UISearchBar class]]) {
         UISearchBar *sb = (UISearchBar *)view;
         sb.backgroundImage = [UIImage new];
@@ -253,15 +266,46 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
         for (UIView *sub in view.subviews) [self limpiarNegroEnVista:sub];
         return;
     }
+    if ([view isKindOfClass:[UICollectionViewCell class]]) {
+        UICollectionViewCell *cell = (UICollectionViewCell *)view;
+        cell.backgroundColor = [UIColor clearColor];
+        cell.contentView.backgroundColor = [UIColor clearColor];
+        cell.backgroundView = nil;
+        cell.selectedBackgroundView = nil;
+        for (UIView *sub in cell.contentView.subviews) {
+            if ([sub isKindOfClass:[UILabel class]]) continue;
+            if ([sub isKindOfClass:[UIImageView class]]) continue;
+            NSString *texto = @"";
+            for (UIView *h in cell.contentView.subviews) if ([h isKindOfClass:[UILabel class]]) texto = ((UILabel *)h).text ?: @"";
+            if ([texto isEqualToString:@"Unread"]) {
+                sub.backgroundColor = [[UIColor systemGreenColor] colorWithAlphaComponent:0.35];
+            } else if ([texto isEqualToString:@"All"] || [texto isEqualToString:@"Favourites"] || [texto isEqualToString:@"Groups"] || [texto isEqualToString:@"+"]) {
+                sub.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
+            } else {
+                if (sub.backgroundColor) {
+                    CGFloat r,g,b,a;
+                    if ([sub.backgroundColor getRed:&r green:&g blue:&b alpha:&a]) {
+                        if (r < 0.15 && g < 0.15 && b < 0.15) sub.backgroundColor = [UIColor clearColor];
+                    }
+                }
+            }
+            [self limpiarNegroEnVista:sub];
+        }
+        return;
+    }
+    if ([view isKindOfClass:[UITableViewCell class]]) {
+        ((UITableViewCell *)view).backgroundColor = [UIColor clearColor];
+        ((UITableViewCell *)view).backgroundView = nil;
+        ((UITableViewCell *)view).contentView.backgroundColor = [UIColor clearColor];
+        for (UIView *sub in [view.subviews copy]) [self limpiarNegroEnVista:sub];
+        return;
+    }
     if ([view isKindOfClass:[UIButton class]]) {
         UIButton *btn = (UIButton *)view;
         NSString *titulo = [btn titleForState:UIControlStateNormal] ?: @"";
         if ([titulo isEqualToString:@"All"] || [titulo isEqualToString:@"Unread"] || [titulo isEqualToString:@"Favourites"] || [titulo isEqualToString:@"Groups"] || [titulo isEqualToString:@"+"]) {
-            if (btn.isSelected || [titulo isEqualToString:@"Unread"]) {
-                btn.backgroundColor = [[UIColor systemGreenColor] colorWithAlphaComponent:0.35];
-            } else {
-                btn.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
-            }
+            if (btn.isSelected || [titulo isEqualToString:@"Unread"]) btn.backgroundColor = [[UIColor systemGreenColor] colorWithAlphaComponent:0.35];
+            else btn.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
             btn.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.25].CGColor;
             btn.layer.borderWidth = 0.5;
             btn.layer.cornerRadius = 16;
@@ -318,8 +362,9 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
     float velocidad = [self val:kKeyVelocidad def:1.0];
     [self limpiarNegroEnVista:view];
     __unsafe_unretained UIView *weakView = view;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
+    for (int i = 1; i <= 6; i++) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
+    }
     UIView *container = [[UIView alloc] initWithFrame:view.bounds];
     container.tag = 9999; container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     container.clipsToBounds = YES;
@@ -411,54 +456,41 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
 }
 @end
 
+// V11 FIX: :c SOLO en Ajustes principal, no en Eventos, Temas, Perfil, etc.
 static void agregarBotonSiEsAjustes(UIViewController *vc) {
     NSString *cls = NSStringFromClass([vc class]);
-    BOOL esAjustes = [cls containsString:@"Setting"] || [cls containsString:@"Profile"] || [cls containsString:@"Account"];
-    BOOL esInicio = [cls containsString:@"ChatList"] || [cls containsString:@"Main"] || [cls containsString:@"Chats"] || [cls containsString:@"Tab"];
-    if (!esAjustes && !esInicio) return;
-    for (UIBarButtonItem *item in vc.navigationItem.leftBarButtonItems) if (item.tag == 8888) return;
-    for (UIBarButtonItem *item in vc.navigationItem.rightBarButtonItems) if (item.tag == 8888) return;
+    NSMutableArray *actuales = [vc.navigationItem.rightBarButtonItems mutableCopy] ?: [NSMutableArray array];
+    BOOL yaTiene = NO;
+    for (UIBarButtonItem *item in actuales) if (item.tag == 8888) yaTiene = YES;
+    BOOL nombreEsAjustes = [cls containsString:@"Setting"] || [cls containsString:@"Settings"];
+    BOOL esSubPantalla = [cls containsString:@"Event"] || [cls containsString:@"Theme"] || [cls containsString:@"Wallpaper"] || [cls containsString:@"ProfileEdit"] || [cls containsString:@"AccountInfo"] || [cls containsString:@"Privacy"] || [cls containsString:@"Notification"] || [cls containsString:@"Storage"] || [cls containsString:@"Help"] || [cls containsString:@"Chat"] || [cls containsString:@"Call"] || [cls containsString:@"Status"] || [cls containsString:@"Avatar"] || [cls containsString:@"Sticker"] || [cls containsString:@"Backup"];
+    BOOL esRaiz = YES;
+    if (vc.navigationController) {
+        if (vc.navigationController.viewControllers.count > 0) {
+            if (vc.navigationController.viewControllers.firstObject != vc) esRaiz = NO;
+        }
+    }
+    BOOL debeTenerBoton = nombreEsAjustes && !esSubPantalla && esRaiz;
+    if (!debeTenerBoton) {
+        if (yaTiene) {
+            NSMutableArray *filtrados = [NSMutableArray array];
+            for (UIBarButtonItem *item in actuales) if (item.tag != 8888) [filtrados addObject:item];
+            vc.navigationItem.rightBarButtonItems = filtrados;
+        }
+        return;
+    }
+    if (yaTiene) return;
     UIBarButtonItem *btn = [[UIBarButtonItem alloc] initWithTitle:@":c" style:UIBarButtonItemStylePlain target:[FondoManager shared] action:@selector(botonNavPresionado:)];
     btn.tag = 8888; btn.tintColor = [UIColor systemGreenColor];
     objc_setAssociatedObject(btn, @"vc", vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (esInicio) {
-        NSMutableArray *left = [vc.navigationItem.leftBarButtonItems mutableCopy] ?: [NSMutableArray array];
-        [left addObject:btn];
-        vc.navigationItem.leftBarButtonItems = left;
-        for (UIView *sub in vc.view.subviews) {
-            if ([sub isKindOfClass:[UIButton class]]) {
-                UIButton *b = (UIButton *)sub;
-                NSString *t = [b titleForState:UIControlStateNormal] ?: @"";
-                if ([t containsString:@"..."] || [t containsString:@"•••"]) {
-                    if ([vc.view viewWithTag:8889]) break;
-                    UIButton *flotante = [UIButton buttonWithType:UIButtonTypeSystem];
-                    flotante.tag = 8889;
-                    [flotante setTitle:@":c" forState:UIControlStateNormal];
-                    flotante.titleLabel.font = [UIFont boldSystemFontOfSize:18];
-                    flotante.tintColor = [UIColor systemGreenColor];
-                    flotante.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
-                    flotante.layer.cornerRadius = 16;
-                    flotante.frame = CGRectMake(b.frame.origin.x + b.frame.size.width + 8, b.frame.origin.y, 36, 32);
-                    [flotante addTarget:[FondoManager shared] action:@selector(botonFlotantePresionado:) forControlEvents:UIControlEventTouchUpInside];
-                    objc_setAssociatedObject(flotante, @"vc", vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    [vc.view addSubview:flotante];
-                    break;
-                }
-            }
-        }
-    } else {
-        NSMutableArray *items = [vc.navigationItem.rightBarButtonItems mutableCopy] ?: [NSMutableArray array];
-        [items addObject:btn];
-        vc.navigationItem.rightBarButtonItems = items;
-    }
+    NSMutableArray *items = [vc.navigationItem.rightBarButtonItems mutableCopy] ?: [NSMutableArray array];
+    [items addObject:btn];
+    vc.navigationItem.rightBarButtonItems = items;
+    if ([vc.view viewWithTag:8889]) [[vc.view viewWithTag:8889] removeFromSuperview];
 }
-@interface FondoManager (Boton) - (void)botonNavPresionado:(UIBarButtonItem *)sender; - (void)botonFlotantePresionado:(UIButton *)sender; @end
+@interface FondoManager (Boton) - (void)botonNavPresionado:(UIBarButtonItem *)sender; @end
 @implementation FondoManager (Boton)
 - (void)botonNavPresionado:(UIBarButtonItem *)sender {
-    UIViewController *vc = objc_getAssociatedObject(sender, @"vc");
-    if (vc) [self mostrarPanelDesde:vc];
-}
-- (void)botonFlotantePresionado:(UIButton *)sender {
     UIViewController *vc = objc_getAssociatedObject(sender, @"vc");
     if (vc) [self mostrarPanelDesde:vc];
 }
@@ -486,4 +518,5 @@ static void init() {
     orig_viewDidAppear = (void *)method_getImplementation(m);
     method_setImplementation(m, (IMP)new_viewDidAppear);
     [[UITableViewCell appearance] setBackgroundColor:[UIColor clearColor]];
-    [[UITableViewCell appearance] setBackgroundView:
+    [[UITableViewCell appearance] setBackgroundView:nil];
+}
