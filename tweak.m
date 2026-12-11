@@ -229,6 +229,7 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     NSMutableArray *cola = [NSMutableArray arrayWithObject:win];
     while (cola.count) {
         UIView *v = cola.firstObject; [cola removeObjectAtIndex:0];
+        if (!v.window && v != win) continue;
         UIView *cont = [v viewWithTag:9999];
         if (cont) for (UIView *sub in cont.subviews) if ([sub isKindOfClass:[UIImageView class]]) sub.alpha = op;
         UIView *overlay = [v viewWithTag:9998];
@@ -248,7 +249,6 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
 - (void)switchCambio:(UISwitch *)sw {
     NSString *k = objc_getAssociatedObject(sw, @"key");
     [self setVal:k v:sw.on ? 1.0 : 0.0];
-    // FIX V15: Al cambiar un switch, refrescar TODOS los VC, no solo el root, para que se note al instante
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self aplicarEnTodos]; });
 }
 - (void)reiniciarAjustes {
@@ -314,25 +314,14 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
 }
 - (void)quitarFondoDe:(UIViewController *)vc {
     if (!vc.view) return;
-    [[vc.view viewWithTag:9999] removeFromSuperview];
-    [[vc.view viewWithTag:9998] removeFromSuperview];
-    vc.view.backgroundColor = [UIColor systemBackgroundColor];
-    // Restaurar celdas a negro original de WhatsApp cuando se apaga el fondo
-    for (UIView *sub in vc.view.subviews) {
-        if ([sub isKindOfClass:[UITableView class]]) {
-            ((UITableView *)sub).backgroundColor = [UIColor systemBackgroundColor];
-            for (UITableViewCell *c in ((UITableView *)sub).visibleCells) {
-                c.backgroundColor = [UIColor systemBackgroundColor];
-                c.contentView.backgroundColor = [UIColor systemBackgroundColor];
-            }
-        }
-        if ([sub isKindOfClass:[UICollectionView class]]) {
-            ((UICollectionView *)sub).backgroundColor = [UIColor systemBackgroundColor];
-        }
-    }
+    if (vc.isBeingDismissed || vc.isMovingFromParentViewController) return;
+    UIView *v9999 = [vc.view viewWithTag:9999];
+    if (v9999) [v9999 removeFromSuperview];
+    UIView *v9998 = [vc.view viewWithTag:9998];
+    if (v9998) [v9998 removeFromSuperview];
+    if (vc.view.window) vc.view.backgroundColor = [UIColor systemBackgroundColor];
 }
 - (void)aplicarEnTodos {
-    // FIX V15: Recorrer TODOS los VC: TabBar + Navigation stacks + Presentados + Hijos
     UIWindow *win = nil;
     for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
         if ([s isKindOfClass:[UIWindowScene class]]) { win = ((UIWindowScene *)s).windows.firstObject; break; }
@@ -343,7 +332,8 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     if (win.rootViewController) [cola addObject:win.rootViewController];
     while (cola.count) {
         UIViewController *vc = cola.firstObject; [cola removeObjectAtIndex:0];
-        if ([vistos containsObject:vc]) continue;
+        if (!vc || [vistos containsObject:vc]) continue;
+        if (vc.isBeingDismissed || vc.isMovingFromParentViewController) continue;
         [vistos addObject:vc];
         [self aplicarFondoEn:vc];
         if ([vc isKindOfClass:[UITabBarController class]]) [cola addObjectsFromArray:((UITabBarController *)vc).viewControllers];
@@ -362,8 +352,71 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     }
     return NO;
 }
+// FIX V17: Solo el blur del header y del input dentro del chat, completamente transparente. No toca mensajes, ni botones, ni texto.
+- (void)hacerBlurTransparenteEnChat:(UIViewController *)vc {
+    if (!vc.view) return;
+    if (!vc.view.window) return;
+    // 1. NavigationBar del chat (arriba, donde esta +52 477...)
+    if (vc.navigationController) {
+        UINavigationBar *navBar = vc.navigationController.navigationBar;
+        navBar.backgroundColor = [UIColor clearColor];
+        navBar.barTintColor = [UIColor clearColor];
+        [navBar setBackgroundImage:[UIImage new] forBarMetrics:UIBarMetricsDefault];
+        navBar.shadowImage = [UIImage new];
+        navBar.translucent = YES;
+        navBar.opaque = NO;
+        for (UIView *sub in navBar.subviews) {
+            if ([sub isKindOfClass:[UIVisualEffectView class]]) {
+                sub.alpha = 0;
+                sub.hidden = YES;
+            }
+            if ([sub isKindOfClass:[UIImageView class]]) sub.alpha = 0;
+            // El fondo del navBar es un UIView con blur, dejarlo clear pero sin tocar los labels/botones
+            if ([sub isKindOfClass:[UIView class]] && ![sub isKindOfClass:[UILabel class]] && ![sub isKindOfClass:[UIButton class]]) {
+                for (UIView *s2 in sub.subviews) if ([s2 isKindOfClass:[UIVisualEffectView class]]) { s2.alpha = 0; s2.hidden = YES; }
+            }
+        }
+    }
+    // 2. Recorrer la vista del chat y solo tocar los UIVisualEffectView del header y del input
+    CGFloat h = vc.view.bounds.size.height;
+    NSMutableArray *cola = [NSMutableArray arrayWithObject:vc.view];
+    while (cola.count) {
+        UIView *v = cola.firstObject; [cola removeObjectAtIndex:0];
+        if (!v.window) continue;
+        // Convertir a coordenadas de la pantalla para saber si es header (arriba) o input (abajo)
+        CGRect r = [v convertRect:v.bounds toView:nil];
+        BOOL esHeader = r.origin.y < 120;
+        BOOL esInput = r.origin.y > h - 140;
+        if ([v isKindOfClass:[UIVisualEffectView class]] && (esHeader || esInput)) {
+            // Solo el blur, nada mas
+            v.alpha = 0;
+            v.hidden = YES;
+            if (v.superview) v.superview.backgroundColor = [UIColor clearColor];
+            continue;
+        }
+        // El contenedor del input y del header: fondo clear, pero NO tocar sus hijos (botones, texto)
+        if (esHeader || esInput) {
+            NSString *cn = NSStringFromClass([v class]);
+            if ([cn containsString:@"Bar"] || [cn containsString:@"Input"] || [cn containsString:@"Toolbar"] || [cn containsString:@"Header"] || [cn containsString:@"Navigation"]) {
+                // Solo si es un UIView contenedor, no un boton ni un textfield
+                if (![v isKindOfClass:[UIButton class]] && ![v isKindOfClass:[UITextView class]] && ![v isKindOfClass:[UITextField class]] && ![v isKindOfClass:[UILabel class]]) {
+                    v.backgroundColor = [UIColor clearColor];
+                }
+            }
+        }
+        [cola addObjectsFromArray:v.subviews];
+    }
+    // 3. InputAccessoryView tambien (donde vive el + y el microfono)
+    if (vc.view.inputAccessoryView) {
+        vc.view.inputAccessoryView.backgroundColor = [UIColor clearColor];
+        for (UIView *sub in vc.view.inputAccessoryView.subviews) {
+            if ([sub isKindOfClass:[UIVisualEffectView class]]) { sub.alpha = 0; sub.hidden = YES; }
+        }
+    }
+}
 - (void)limpiarNegroEnVista:(UIView *)view {
     if (!view) return;
+    if (!view.window) return;
     if ([view isKindOfClass:[UITabBar class]]) return;
     if ([self esBarraEscribir:view]) return;
     NSString *clsName = NSStringFromClass([view class]);
@@ -526,6 +579,7 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     }
 }
 - (void)ponerFondoEnVista:(UIView *)view imagen:(UIImage *)img {
+    if (!view.window) return;
     [[view viewWithTag:9999] removeFromSuperview];
     [[view viewWithTag:9998] removeFromSuperview];
     float opacidad = [self val:kKeyOpacidadFondo def:1.0];
@@ -534,9 +588,13 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     NSInteger modo = (NSInteger)[self val:kKeyModo def:0];
     float velocidad = [self val:kKeyVelocidad def:1.0];
     [self limpiarNegroEnVista:view];
-    __unsafe_unretained UIView *weakView = view;
-    for (int i = 1; i <= 6; i++) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
+    __weak UIView *weakView = view;
+    for (int i = 1; i <= 3; i++) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (!weakView) return;
+            if (!weakView.window) return;
+            [self limpiarNegroEnVista:weakView];
+        });
     }
     UIView *container = [[UIView alloc] initWithFrame:view.bounds];
     container.tag = 9999; container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -623,25 +681,28 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
     [vc.view setNeedsLayout];
     [vc.view layoutIfNeeded];
 }
-// FIX V15: Prioridad y quitar fondo de verdad al apagar
 - (void)aplicarFondoEn:(UIViewController *)vc {
     if (!vc.view) return;
+    if (vc.isBeingDismissed || vc.isMovingFromParentViewController) return;
+    if (!vc.view.window && vc.presentedViewController == nil && vc.parentViewController == nil) {
+        if (![vc isKindOfClass:[UITabBarController class]] && ![vc isKindOfClass:[UINavigationController class]]) return;
+    }
     if ([self esConversacion:vc]) {
         [self quitarFondoDe:vc];
         [self restaurarBarraEscribir:vc];
+        // V17: Solo el blur del header y del input, transparente. No toca lo demas.
+        [self hacerBlurTransparenteEnChat:vc];
         return;
     }
     if ([vc isKindOfClass:[UITabBarController class]]) [self arreglarTabBar:((UITabBarController *)vc).tabBar];
     if (vc.tabBarController) [self arreglarTabBar:vc.tabBarController.tabBar];
     NSString *cls = NSStringFromClass([vc class]);
-    // 1. Ajustes - prioridad maxima, tiene su propio switch
     if ([self esAjustes:vc]) {
         if ([self val:kKeyMostrarAjustes def:0.0] < 0.5) { [self quitarFondoDe:vc]; return; }
         UIImage *fA = [self fondoActual];
         if (fA) { [self ponerFondoEnVista:vc.view imagen:fA]; return; }
         return;
     }
-    // 2. Archivados - segunda prioridad, antes que Chats
     BOOL esArchivados = [cls containsString:@"Archiv"] || [cls containsString:@"Archive"];
     if (esArchivados) {
         if ([self val:kKeyMostrarArchivados def:1.0] < 0.5) { [self quitarFondoDe:vc]; return; }
@@ -649,7 +710,6 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
         if (fAr) { [self ponerFondoEnVista:vc.view imagen:fAr]; return; }
         return;
     }
-    // 3. Estados / Updates - tercera prioridad
     BOOL esStatus = [cls containsString:@"Status"] || [cls containsString:@"Update"] || [cls containsString:@"Story"];
     if (esStatus) {
         if ([self val:kKeyMostrarStatus def:1.0] < 0.5) { [self quitarFondoDe:vc]; return; }
@@ -657,7 +717,6 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
         if (fS) { [self ponerFondoEnVista:vc.view imagen:fS]; return; }
         return;
     }
-    // 4. Llamadas
     BOOL esCalls = [cls containsString:@"Call"];
     if (esCalls) {
         if ([self val:kKeyMostrarCalls def:1.0] < 0.5) { [self quitarFondoDe:vc]; return; }
@@ -665,7 +724,6 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
         if (fC) { [self ponerFondoEnVista:vc.view imagen:fC]; return; }
         return;
     }
-    // 5. Chats - solo si no es ninguno de los anteriores
     BOOL esChats = [cls containsString:@"Chat"] || [cls containsString:@"Main"] || [cls containsString:@"List"] || [cls containsString:@"Tab"];
     if (esChats) {
         if ([self val:kKeyMostrarChats def:1.0] < 0.5) { [self quitarFondoDe:vc]; return; }
@@ -677,8 +735,6 @@ static UIButton *GlassButton(CGRect frame, NSString *title, UIColor *tint) {
         for (UIViewController *child in vc.childViewControllers) [self aplicarFondoEn:child];
         return;
     }
-    // Si no es ninguna lista, quitar fondo por si quedo pegado
-    // No quitar en VC genericos que no son listas, solo si tiene fondo y no deberia
 }
 @end
 
@@ -726,54 +782,60 @@ static void new_viewDidAppear(id self, SEL _cmd, BOOL animated) {
     orig_viewDidAppear(self, _cmd, animated);
     if (![self isKindOfClass:[UIViewController class]]) return;
     UIViewController *vc = (UIViewController *)self;
+    __weak UIViewController *weakVC = vc;
     dispatch_async(dispatch_get_main_queue(), ^{
-        agregarBotonSiEsAjustes(vc);
-        [[FondoManager shared] aplicarFondoEn:vc];
-        if ([vc isKindOfClass:[UITabBarController class]]) {
-            for (UIViewController *h in ((UITabBarController *)vc).viewControllers) [[FondoManager shared] aplicarFondoEn:h];
+        if (!weakVC) return;
+        if (weakVC.isBeingDismissed || weakVC.isMovingFromParentViewController) return;
+        agregarBotonSiEsAjustes(weakVC);
+        [[FondoManager shared] aplicarFondoEn:weakVC];
+        if ([weakVC isKindOfClass:[UITabBarController class]]) {
+            for (UIViewController *h in ((UITabBarController *)weakVC).viewControllers) [[FondoManager shared] aplicarFondoEn:h];
         }
-        if ([vc isKindOfClass:[UINavigationController class]]) {
-            for (UIViewController *h in ((UINavigationController *)vc).viewControllers) [[FondoManager shared] aplicarFondoEn:h];
+        if ([weakVC isKindOfClass:[UINavigationController class]]) {
+            for (UIViewController *h in ((UINavigationController *)weakVC).viewControllers) [[FondoManager shared] aplicarFondoEn:h];
         }
     });
 }
 static void (*orig_tableReload)(id, SEL);
 static void new_tableReload(id self, SEL _cmd) {
     orig_tableReload(self, _cmd);
+    __weak UIView *weakTable = (UIView *)self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if ([self isKindOfClass:[UIView class]]) {
-            UIView *v = (UIView *)self;
-            BOOL esChat = NO;
-            UIView *p = v;
-            while (p) {
-                NSString *cn = NSStringFromClass([p class]);
-                if ([cn containsString:@"Conversation"] || [cn containsString:@"Message"]) esChat = YES;
-                p = p.superview;
-            }
-            if (!esChat) {
-                [[FondoManager shared] limpiarNegroEnVista:v];
-                if (v.superview) [[FondoManager shared] limpiarNegroEnVista:v.superview];
-            }
-            if ([v isKindOfClass:[UITableView class]]) {
-                ((UITableView *)v).backgroundColor = [UIColor clearColor];
-                ((UITableView *)v).backgroundView = nil;
-            }
-            if ([v isKindOfClass:[UICollectionView class]]) {
-                ((UICollectionView *)v).backgroundColor = [UIColor clearColor];
-                ((UICollectionView *)v).backgroundView = nil;
-            }
+        if (!weakTable) return;
+        if (!weakTable.window) return;
+        UIView *v = weakTable;
+        BOOL esChat = NO;
+        UIView *p = v;
+        while (p) {
+            NSString *cn = NSStringFromClass([p class]);
+            if ([cn containsString:@"Conversation"] || [cn containsString:@"Message"]) esChat = YES;
+            p = p.superview;
+            if (!p) break;
+        }
+        if (!esChat) {
+            [[FondoManager shared] limpiarNegroEnVista:v];
+            if (v.superview) [[FondoManager shared] limpiarNegroEnVista:v.superview];
+        }
+        if ([v isKindOfClass:[UITableView class]]) {
+            ((UITableView *)v).backgroundColor = [UIColor clearColor];
+            ((UITableView *)v).backgroundView = nil;
+        }
+        if ([v isKindOfClass:[UICollectionView class]]) {
+            ((UICollectionView *)v).backgroundColor = [UIColor clearColor];
+            ((UICollectionView *)v).backgroundView = nil;
         }
     });
 }
 static void (*orig_collReload)(id, SEL);
 static void new_collReload(id self, SEL _cmd) {
     orig_collReload(self, _cmd);
+    __weak UIView *weakColl = (UIView *)self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if ([self isKindOfClass:[UIView class]]) {
-            UIView *v = (UIView *)self;
-            [[FondoManager shared] limpiarNegroEnVista:v];
-            if (v.superview) [[FondoManager shared] limpiarNegroEnVista:v.superview];
-        }
+        if (!weakColl) return;
+        if (!weakColl.window) return;
+        UIView *v = weakColl;
+        [[FondoManager shared] limpiarNegroEnVista:v];
+        if (v.superview) [[FondoManager shared] limpiarNegroEnVista:v.superview];
     });
 }
 __attribute__((constructor))
