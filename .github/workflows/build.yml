@@ -10,7 +10,7 @@ jobs:
           clang -dynamiclib -arch arm64 \
           -mios-version-min=15.5 \
           -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
-          -framework UIKit -framework Foundation -framework ImageIO -framework MobileCoreServices -framework PhotosUI \
+          -framework UIKit -framework Foundation -framework ImageIO -framework MobileCoreServices -framework PhotosUI -framework UniformTypeIdentifiers \
           -o FondoWA.dylib tweak.m
           ls -lh FondoWA.dylib
           file FondoWA.dylib
