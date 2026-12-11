@@ -8,7 +8,7 @@ jobs:
       - name: Compilar dylib para WhatsApp 26.48.76
         run: |
           set -x
-          clang -dynamiclib -arch arm64 \
+          clang -dynamiclib -arch arm64 -fobjc-arc \
           -mios-version-min=15.5 \
           -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
           -framework UIKit -framework Foundation -framework ImageIO -framework MobileCoreServices -framework PhotosUI -framework UniformTypeIdentifiers \
