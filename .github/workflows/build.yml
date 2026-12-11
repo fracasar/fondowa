@@ -19,4 +19,4 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: FondoWA-26.48.76
-          path: FondoWA.dylib
+          path: FondoWA
