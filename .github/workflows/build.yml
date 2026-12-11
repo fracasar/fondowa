@@ -1,4 +1,4 @@
-name: Build FondoWA - WhatsApp 26.48.76
+
 on: [push, workflow_dispatch]
 jobs:
   build:
