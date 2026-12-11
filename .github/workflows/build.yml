@@ -4,7 +4,7 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
       - name: Compilar dylib para WhatsApp 26.48.76
         run: |
           set -x
@@ -13,10 +13,11 @@ jobs:
           -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
           -framework UIKit -framework Foundation -framework ImageIO -framework MobileCoreServices -framework PhotosUI -framework UniformTypeIdentifiers \
           -o FondoWA.dylib tweak.m
-          ls -lh FondoWA.dylib
+          ls -lh
           file FondoWA.dylib
       - name: Subir dylib
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v4
         with:
           name: FondoWA-26.48.76
-          path: FondoWA
+          path: FondoWA.dylib
+          if-no-files- : error
