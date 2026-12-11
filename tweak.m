@@ -58,16 +58,16 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
         [s addTarget:m action:@selector(sliderCambio:) forControlEvents:UIControlEventTouchUpInside];
         [scroll addSubview:s]; y += 44;
     };
-    label(@"🖼️ Fondo - Solo listas, no dentro de chats");
+    label(@"Fondo - Solo listas, no dentro de chats");
     UIButton *bAdd = [UIButton buttonWithType:UIButtonTypeSystem];
     bAdd.frame = CGRectMake(20, y, w-40, 48);
-    [bAdd setTitle:@"➕ Agregar fondo (Galería / Archivos)" forState:UIControlStateNormal];
+    [bAdd setTitle:@"Agregar fondo (Galeria / Archivos)" forState:UIControlStateNormal];
     bAdd.backgroundColor = [[UIColor systemGreenColor] colorWithAlphaComponent:0.18]; bAdd.layer.cornerRadius = 12;
     [bAdd addTarget:self action:@selector(tapAgregar) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:bAdd]; y += 60;
     UIButton *bDel = [UIButton buttonWithType:UIButtonTypeSystem];
     bDel.frame = CGRectMake(20, y, w-40, 44);
-    [bDel setTitle:@"🗑️ Borrar fondo" forState:UIControlStateNormal]; bDel.tintColor = [UIColor systemRedColor];
+    [bDel setTitle:@"Borrar fondo" forState:UIControlStateNormal]; bDel.tintColor = [UIColor systemRedColor];
     bDel.backgroundColor = [[UIColor systemRedColor] colorWithAlphaComponent:0.12]; bDel.layer.cornerRadius = 12;
     [bDel addTarget:self action:@selector(tapBorrar) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:bDel]; y += 58;
@@ -101,7 +101,7 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
     }
     UIButton *bReset = [UIButton buttonWithType:UIButtonTypeSystem];
     bReset.frame = CGRectMake(20, y, w-40, 48);
-    [bReset setTitle:@"🔄 Reiniciar ajustes" forState:UIControlStateNormal];
+    [bReset setTitle:@"Reiniciar ajustes" forState:UIControlStateNormal];
     bReset.backgroundColor = [[UIColor systemOrangeColor] colorWithAlphaComponent:0.15]; bReset.layer.cornerRadius = 12;
     [bReset addTarget:self action:@selector(tapReiniciar) forControlEvents:UIControlEventTouchUpInside];
     [scroll addSubview:bReset]; y += 60;
@@ -110,7 +110,7 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
 - (void)cerrar { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)tapAgregar {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Elegir fondo" message:@"JPG, PNG, GIF, HEIC, etc." preferredStyle:UIAlertControllerStyleActionSheet];
-    [a addAction:[UIAlertAction actionWithTitle:@"Galería" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+    [a addAction:[UIAlertAction actionWithTitle:@"Galeria" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
         UIImagePickerController *p = [UIImagePickerController new]; p.delegate = self; p.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
         [self presentViewController:p animated:YES completion:nil];
     }]];
@@ -246,19 +246,86 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
         }
     }
 }
+
+// FIX V8: Limpia pills, vista vacia, search, header, collection - PERO NO TOCA LA TAB BAR
 - (void)limpiarNegroEnVista:(UIView *)view {
     if (!view) return;
-    if ([view isKindOfClass:[UILabel class]] || [view isKindOfClass:[UIButton class]] || [view isKindOfClass:[UIImageView class]] || [view isKindOfClass:[UITextField class]]) return;
-    if ([view isKindOfClass:[UITableView class]] || [view isKindOfClass:[UICollectionView class]] || [view isKindOfClass:[UIScrollView class]] || [view isKindOfClass:[UIStackView class]] || [view isKindOfClass:[UIView class]]) {
-        view.backgroundColor = [UIColor clearColor];
+    // NO TOCAR TAB BAR - dejar por defecto
+    if ([view isKindOfClass:[UITabBar class]]) return;
+    // Si algun subview es TabBar, tampoco bajar dentro
+    // SearchBar
+    if ([view isKindOfClass:[UISearchBar class]]) {
+        UISearchBar *sb = (UISearchBar *)view;
+        sb.backgroundImage = [UIImage new];
+        sb.barTintColor = [UIColor clearColor];
+        sb.backgroundColor = [UIColor clearColor];
+        sb.translucent = YES;
+        if (sb.searchTextField) sb.searchTextField.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.15];
+        // Seguir limpiando dentro del SearchBar
+        for (UIView *sub in view.subviews) [self limpiarNegroEnVista:sub];
+        return;
+    }
+    // Pills All / Unread / Favourites / Groups / +
+    if ([view isKindOfClass:[UIButton class]]) {
+        UIButton *btn = (UIButton *)view;
+        NSString *titulo = [btn titleForState:UIControlStateNormal] ?: @"";
+        if ([titulo isEqualToString:@"All"] || [titulo isEqualToString:@"Unread"] || [titulo isEqualToString:@"Favourites"] || [titulo isEqualToString:@"Groups"] || [titulo isEqualToString:@"+"] || [titulo isEqualToString:@"All "] ) {
+            if (btn.isSelected || [titulo isEqualToString:@"Unread"]) {
+                btn.backgroundColor = [[UIColor systemGreenColor] colorWithAlphaComponent:0.35];
+            } else {
+                btn.backgroundColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
+            }
+            btn.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.25].CGColor;
+            btn.layer.borderWidth = 0.5;
+            btn.layer.cornerRadius = 16;
+            btn.clipsToBounds = YES;
+            return;
+        }
+        return;
+    }
+    // Labels: solo quitar fondo negro puro
+    if ([view isKindOfClass:[UILabel class]]) {
+        UILabel *lbl = (UILabel *)view;
+        if (lbl.backgroundColor) {
+            CGFloat r,g,b,a;
+            if ([lbl.backgroundColor getRed:&r green:&g blue:&b alpha:&a]) {
+                if (r < 0.1 && g < 0.1 && b < 0.1 && a > 0.8) lbl.backgroundColor = [UIColor clearColor];
+            }
+        }
+        return;
+    }
+    if ([view isKindOfClass:[UIImageView class]]) return;
+    if ([view isKindOfClass:[UITextField class]]) return;
+    if ([view isKindOfClass:[UIVisualEffectView class]]) {
+        if (view.tag == 9999 || view.tag == 9998) return;
+        // No borrar el blur de la TabBar, ya lo excluimos arriba
+        view.alpha = 0;
+        return;
+    }
+    // Contenedores, vista vacia, header, collection, etc.
+    if ([view isKindOfClass:[UIView class]]) {
+        UIColor *bg = view.backgroundColor;
+        if (bg) {
+            CGFloat r,g,b,a;
+            if ([bg getRed:&r green:&g blue:&b alpha:&a]) {
+                if (r < 0.15 && g < 0.15 && b < 0.15 && a > 0.8) view.backgroundColor = [UIColor clearColor];
+            }
+        } else {
+            view.backgroundColor = [UIColor clearColor];
+        }
         if ([view isKindOfClass:[UITableView class]]) {
             ((UITableView *)view).backgroundView = nil;
             ((UITableView *)view).separatorColor = [[UIColor whiteColor] colorWithAlphaComponent:0.12];
         }
         if ([view isKindOfClass:[UICollectionView class]]) ((UICollectionView *)view).backgroundColor = [UIColor clearColor];
     }
-    for (UIView *sub in view.subviews) [self limpiarNegroEnVista:sub];
+    for (UIView *sub in [view.subviews copy]) {
+        // No entrar a la TabBar
+        if ([sub isKindOfClass:[UITabBar class]]) continue;
+        [self limpiarNegroEnVista:sub];
+    }
 }
+
 - (void)ponerFondoEnVista:(UIView *)view imagen:(UIImage *)img {
     [[view viewWithTag:9999] removeFromSuperview];
     [[view viewWithTag:9998] removeFromSuperview];
@@ -268,6 +335,10 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
     NSInteger modo = (NSInteger)[self val:kKeyModo def:0];
     float velocidad = [self val:kKeyVelocidad def:1.0];
     [self limpiarNegroEnVista:view];
+    __weak UIView *weakView = view;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ if (weakView) [self limpiarNegroEnVista:weakView]; });
+
     UIView *container = [[UIView alloc] initWithFrame:view.bounds];
     container.tag = 9999; container.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     container.clipsToBounds = YES;
@@ -322,30 +393,19 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
         [self buscarTablaEn:sub fondo:fondo vc:vc];
     }
 }
-// FIX V6: Detectar si es conversación y NO poner fondo
 - (BOOL)esConversacion:(UIViewController *)vc {
     NSString *cls = NSStringFromClass([vc class]);
-    // Nombres típicos de conversación en WhatsApp
     if ([cls containsString:@"Conversation"] || [cls containsString:@"ChatDetail"] || [cls containsString:@"MessageDetail"] || [cls containsString:@"Thread"] || [cls containsString:@"ChatView"] || [cls containsString:@"MessagesView"]) return YES;
-    // Si tiene barra de escribir abajo, es conversación
     for (UIView *sub in vc.view.subviews) {
-        if ([sub isKindOfClass:[UITextView class]] || [sub isKindOfClass:[UITextField class]]) {
-            // Si además tiene un UICollectionView de mensajes, es conversación
-            // La lista de Chats no tiene TextField de escribir
-            return YES;
-        }
+        if ([sub isKindOfClass:[UITextView class]] || [sub isKindOfClass:[UITextField class]]) return YES;
     }
-    // Si es hijo de un Navigation y no es Tab, probablemente es conversación
-    // Pero la lista principal sí es Tab, así que la dejamos pasar
     return NO;
 }
 - (void)aplicarFondoEn:(UIViewController *)vc {
     if (!vc.view) return;
-    // Si es conversación, QUITAR fondo y salir
     if ([self esConversacion:vc]) {
         [[vc.view viewWithTag:9999] removeFromSuperview];
         [[vc.view viewWithTag:9998] removeFromSuperview];
-        // Restaurar fondo normal de WhatsApp dentro del chat
         vc.view.backgroundColor = [UIColor systemBackgroundColor];
         return;
     }
@@ -356,7 +416,6 @@ static NSString *kKeyMostrarStatus = @"FondoWA_mostrarStatus";
     if (esChats && [self val:kKeyMostrarChats def:1.0] < 0.5) return;
     if (esCalls && [self val:kKeyMostrarCalls def:1.0] < 0.5) return;
     if (esStatus && [self val:kKeyMostrarStatus def:1.0] < 0.5) return;
-    // Solo aplicar si es lista, no si es cualquier otro VC
     if (!esChats && !esCalls && !esStatus) return;
     UIImage *fondo = [self fondoActual];
     if (!fondo) {
@@ -398,7 +457,6 @@ static void new_viewDidAppear(id self, SEL _cmd, BOOL animated) {
     UIViewController *vc = (UIViewController *)self;
     dispatch_async(dispatch_get_main_queue(), ^{
         agregarBotonSiEsAjustes(vc);
-        // Ahora también llamamos a aplicar en conversación para que lo QUITE
         [[FondoManager shared] aplicarFondoEn:vc];
         if ([vc isKindOfClass:[UITabBarController class]]) {
             for (UIViewController *h in ((UITabBarController *)vc).viewControllers) [[FondoManager shared] aplicarFondoEn:h];
