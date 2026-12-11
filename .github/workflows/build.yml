@@ -2,11 +2,12 @@ name: Build FondoWA - WhatsApp 26.48.76
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Compilar dylib para WhatsApp 26.48.76
         run: |
+          set -x
           clang -dynamiclib -arch arm64 \
           -mios-version-min=15.5 \
           -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
@@ -15,7 +16,7 @@ jobs:
           ls -lh FondoWA.dylib
           file FondoWA.dylib
       - name: Subir dylib
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: FondoWA-26.48.76
           path: FondoWA.dylib
